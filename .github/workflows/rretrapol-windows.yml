@@ -1,0 +1,58 @@
+name: Build RRETRAPOL for Windows
+
+on:
+  push:
+    branches: [ master ]
+    paths:
+      - '.github/workflows/rretrapol-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout RRETRAPOL source
+        uses: actions/checkout@v7
+        with:
+          repository: DSheirer/sdrtrunk
+          ref: 3043-rretrapol-decoder
+          fetch-depth: 0
+          path: sdrtrunk
+
+      - name: Set up Liberica JDK 27 with JavaFX
+        uses: actions/setup-java@v6
+        with:
+          distribution: liberica
+          java-version: '27'
+          java-package: jdk+fx
+
+      - name: Fix HackRF dependency path for CI
+        shell: pwsh
+        working-directory: sdrtrunk
+        run: |
+          $file = 'build.gradle'
+          $content = Get-Content $file -Raw
+          $old = "implementation files('C:/Projects/jhackrf-2026.01.3.1.jar')"
+          $new = "implementation 'io.github.dsheirer:jhackrf:2026.01.3.1'"
+          if (-not $content.Contains($old)) {
+            throw "Expected local HackRF dependency line was not found; source branch may have changed."
+          }
+          $content = $content.Replace($old, $new)
+          Set-Content -Path $file -Value $content -Encoding utf8 -NoNewline
+
+      - name: Build Windows x64 portable package
+        shell: pwsh
+        working-directory: sdrtrunk
+        run: .\gradlew.bat --no-daemon clean runtimeZipWindows -PprojectVersion=3043-rretrapol-decoder
+
+      - name: Upload Windows package
+        uses: actions/upload-artifact@v7
+        with:
+          name: sdrtrunk-rretrapol-windows-x64
+          path: sdrtrunk/build/image/*.zip
+          if-no-files-found: error
+          retention-days: 14
